@@ -1,7 +1,5 @@
 <?php
-require 'db.php';
-session_start();
-
+require 'includes/session.php'; // Handles session, db connection, and navigation links ($assetLink is defined in session.php)
 
 if (!isset($_GET['id'])) {
     $_SESSION['message'] = "Error: Profile ID not provided.";
@@ -11,62 +9,18 @@ if (!isset($_GET['id'])) {
 
 $id = $_GET['id'];
 
-// --- DASHBOARD USER LOGIC ---
-$logged_in = isset($_SESSION['user']);
-$userRole   = $_SESSION['user']['role'] ?? '';
-$userSchool = $_SESSION['user']['school_name'] ?? '';
-$userOffice = $_SESSION['user']['office_name'] ?? '';
-$userNameRaw   = $_SESSION['user']['username'] ?? '';
-$username = '';
-
-if ($logged_in) {
-    if ($userRole === 'admin' || $userNameRaw === 'Admin') {
-        $username = "Admin";
-    } elseif (!empty($userSchool)) {
-        $username = htmlspecialchars($userSchool);
-    } elseif (!empty($userOffice)) {
-        $username = htmlspecialchars($userOffice);
-    } else {
-        $username = "User";
-    }
-}
-
-// --- FETCH LOGGED-IN USER PROFILE ID (FOR SIDEBAR) ---
-$profileID = null;
-if ($logged_in && $userRole !== 'admin') {
-    try {
-        if (!empty($userSchool)) {
-            $stmt = $pdo->prepare("SELECT a.id FROM depedcn_ict_db.workstation_profiles a LEFT JOIN depedcn_core_alpha_db.schools s ON a.school_id = s.school_id WHERE s.name = :school LIMIT 1");
-            $stmt->execute(['school' => $userSchool]);
-            $profileID = $stmt->fetchColumn();
-        } elseif (!empty($userOffice)) {
-            $stmt = $pdo->prepare("SELECT a.id FROM depedcn_ict_db.workstation_profiles a LEFT JOIN depedcn_core_alpha_db.offices o ON a.office_id = o.office_id WHERE o.name = :office LIMIT 1");
-            $stmt->execute(['office' => $userOffice]);
-            $profileID = $stmt->fetchColumn();
-        }
-    } catch (PDOException $e) { /* ignore */ }
-}
-
-// Sidebar link logic
-if (!$logged_in) {
-    $profileLink = 'login.php';
-} elseif ($userRole === 'admin') {
-    $profileLink = 'profile_main.php';
-} elseif ($profileID) {
-    $profileLink = 'profile_view_user.php?id=' . $profileID;
-} else {
-    $profileLink = 'profile_main_user.php';
-}
-
 // ✅ Fetch record
 try {
     $sql = "
         SELECT 
             a.id,
+            a.school_id,
+            a.office_id,
             s.name AS school_name,
             s.beis_school_id,
             o.name AS office_name,
             o.office_code,
+            a.password,
             a.gps_longitude,
             a.gps_latitude,
             a.municipality,
@@ -81,10 +35,14 @@ try {
             a.uacs,
             a.support_network,
             a.support_bandwidth,
-            a.transactions
-        FROM depedcn_ict_db.workstation_profiles a
-        LEFT JOIN depedcn_core_alpha_db.schools s ON a.school_id = s.school_id
-        LEFT JOIN depedcn_core_alpha_db.offices o ON a.office_id = o.office_id
+            a.transactions,
+            a.added_by,
+            a.created_at,
+            a.updated_by,
+            a.updated_at
+        FROM `{$DB_ICT}`.workstation_profiles a
+        LEFT JOIN `{$DB_CORE}`.schools s ON a.school_id = s.school_id
+        LEFT JOIN `{$DB_CORE}`.offices o ON a.office_id = o.office_id
         WHERE a.id = :id
     ";
 
@@ -142,6 +100,7 @@ if (isset($_POST['save_edit'])) {
             school_id = :school_id,
             beis_school_id = :beis_school_id,
             office_id = :office_id,
+            password = :password,
             gps_latitude = :gps_latitude,
             gps_longitude = :gps_longitude,
             municipality = :municipality,
@@ -156,7 +115,9 @@ if (isset($_POST['save_edit'])) {
             uacs = :uacs,
             support_network = :support_network,
             support_bandwidth = :support_bandwidth,
-            transactions = :transactions
+            transactions = :transactions,
+            updated_by = :updated_by,
+            updated_at = :updated_at
         WHERE id = :id
     ");
 
@@ -164,6 +125,7 @@ if (isset($_POST['save_edit'])) {
             ':school_id' => $school_id,
             ':beis_school_id' => $_POST['beis_school_id'] ?: null,
             ':office_id' => $office_id,
+            ':password' => $_POST['password'],
             ':gps_latitude' => $_POST['gps_latitude'],
             ':gps_longitude' => $_POST['gps_longitude'],
             ':municipality' => $_POST['municipality'],
@@ -179,6 +141,23 @@ if (isset($_POST['save_edit'])) {
             ':support_network' => isset($_POST['support_network']) ? 1 : 0,
             ':support_bandwidth' => isset($_POST['support_bandwidth']) ? 1 : 0,
             ':transactions' => $_POST['transactions'],
+            ':updated_by' => (function() {
+                // DETERMINE CURRENT USER
+                $userRole   = $_SESSION['user']['role'] ?? '';
+                $userSchool = $_SESSION['user']['school_name'] ?? '';
+                $userOffice = $_SESSION['user']['office_name'] ?? '';
+                $userName   = $_SESSION['user']['username'] ?? '';
+
+                if ($userRole === 'admin' || $userName === 'Admin') {
+                    return "Admin";
+                } elseif (!empty($userSchool)) {
+                    return $userSchool;
+                } elseif (!empty($userOffice)) {
+                    return $userOffice;
+                }
+                return "User";
+            })(),
+            ':updated_at' => date('Y-m-d H:i:s'),
             ':id' => $id
         ]);
 
@@ -192,245 +171,130 @@ if (isset($_POST['save_edit'])) {
         $_SESSION['message'] = "Update failed: " . $e->getMessage();
     }
 }
+
+require 'includes/header.php';
+
+// Determine user roles for view logic
+$userRole = $_SESSION['user']['role'] ?? '';
+$userType = $_SESSION['user']['type'] ?? '';
+$isAdmin = ($userRole === 'admin' || ($_SESSION['user']['username'] ?? '') === 'Admin');
+$isSchool = ($userType === 'school');
+$isOffice = ($userType === 'office');
 ?>
-<!doctype html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Profile Details</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
-    <style>
-    body { font-family:'Segoe UI',sans-serif; margin:0; min-height:100vh; display:flex; background:#f4f6f9; }
 
-    /* SIDEBAR */
-    #sidebar { width:240px; background-color:#1f2a44; color:#fff; flex-shrink:0; display:flex; flex-direction:column; height:100vh; position:fixed; transition:width .25s ease; z-index:1050; }
-    #sidebar .brand { display:flex; align-items:center; gap:8px; padding:14px 18px; border-bottom:1px solid rgba(255,255,255,.04); }
-    #sidebar .brand img { width:36px; height:36px; }
-    #sidebar .brand .title { font-weight:700; font-size:1rem; }
-    #sidebar .nav-links { padding:8px 0; display:flex; flex-direction:column; gap:4px; }
-    #sidebar .nav-links a { color:#dfe7f6; padding:10px 18px; display:flex; gap:10px; text-decoration:none; font-weight:600; transition:.12s; }
-    #sidebar .nav-links a:hover { background:rgba(255,255,255,.05); border-radius:6px; color:white; }
-    #sidebar.collapsed { width:64px; }
-    #sidebar.collapsed .text, #sidebar.collapsed .brand .title { display:none; }
-
-    /* TOPBAR */
-    #topbar { position:fixed; left:0; right:0; height:56px; background:white; border-bottom:1px solid #e6e9ef; display:flex; justify-content:space-between; align-items:center; padding:0 18px; z-index:1040; margin-left:240px; transition:margin-left .25s ease; }
-    #topbar.collapsed { margin-left:64px; }
-
-    /* MAIN CONTENT */
-    .main-content { margin-left:240px; padding:78px 28px 28px; width:calc(100% - 240px); transition:margin-left .25s ease, width .25s ease; }
-    .main-content.collapsed { margin-left:64px; width:calc(100% - 64px); }
-
+<style>
     /* Your custom specific styles */
     .row { margin-bottom: 0.4rem !important; }
     label { margin-bottom: 2px !important; }
-
-    /* User Indicator */
-    .user-indicator .btn { background-color: #18345e; color: #fff; border: none; padding: 8px 15px; border-radius: 8px; font-weight: 600; }
-    .user-indicator .dropdown-menu { right: 0; left: auto; }
 </style>
-</head>
-<body>
+    
+    <?php $isIframe = isset($_GET['iframe']) && $_GET['iframe'] == '1'; ?>
 
-<!-- SIDEBAR -->
-<div id="sidebar">
-    <?php
-    $dashboard_link = ($_SESSION['user']['role'] ?? '') === 'admin' ? 'dashboard_admin.php' : 'dashboard.php';
-    ?>
-    <a href="<?= $dashboard_link ?>" class="brand" style="text-decoration: none; color: inherit;">
-        <img src="depedlogo-removebg-preview.png" alt="logo">
-        <div class="title">DepEd ICT</div>
-    </a>
-
-    <nav class="nav-links">
-        <a href="<?= $profileLink ?>">
-            <i class="bi bi-pc-display"></i> <span class="text">Workstation Profile</span>
-        </a>
-        <a href="assets.php"><i class="bi bi-box-seam"></i> <span class="text">DepEd Assets</span></a>
-        <a href="internet_connections.php"><i class="bi bi-wifi"></i> <span class="text">Internet Connections</span></a>
-        <?php if (!$logged_in): ?>
-        <a href="login.php"><i class="bi bi-person-circle"></i> <span class="text">Log in</span></a>
-        <?php endif; ?>
-    </nav>
-</div>
-
-<!-- TOPBAR -->
-<header id="topbar" class="d-flex align-items-center justify-content-between">
-    <div class="d-flex align-items-center">
-        <button id="sidebarToggleSmall" class="btn btn-sm btn-light me-2" style="font-weight:700;">☰</button>
-        <span class="page-title" style="font-size:14px; font-weight:700;"> DASHBOARD </span>
-    </div>
-
-    <div class="user-indicator dropdown">
-        <button class="btn dropdown-toggle" type="button" data-bs-toggle="dropdown">
-            <?= $username ?>
-        </button>
-        <?php if ($logged_in): ?>
-        <ul class="dropdown-menu dropdown-menu-end">
-            <li><a class="dropdown-item" href="logout.php">Logout</a></li>
-        </ul>
-        <?php endif; ?>
-    </div>
-</header>
-
-<!-- MAIN CONTENT -->
-<div class="main-content" id="mainContent">
-    <div class="container-fluid">
     <?php include('message.php'); ?>
+    <?php if ($isIframe) echo '<div class="container">'; ?>
     <div class="card shadow">
         <div class="card-header d-flex justify-content-between align-items-center">
             <h2 class="mb-0">Profile Details</h2>
             <div>
                 <button type="button" id="editBtn" class="btn btn-warning me-2">Edit</button>
-                <a href="javascript:history.back()" class="btn btn-primary float-end">Back</a>
+                <a href="dashboard.php" class="btn btn-primary float-end">Back</a>
             </div>
         </div>
 
         <form method="POST">
-        <div class="card-body">
+        <div class="card-body" style="max-height: calc(100vh - 120px); overflow-y: auto;">
 
 <!-- SCHOOL / BEIS / OFFICE SECTION -->
-<div class="row mb-3">
+<?php if ($isAdmin): ?>
+    <div class="row mb-3">
+        <!-- SCHOOL -->
+        <div class="col-md-6">
+            <label class="form-label fw-bold">School Name</label>
+            <input type="text" id="school_text" class="form-control" value="<?= htmlspecialchars($profile['school_name'] ?? '--------') ?>" readonly>
+            <select name="school_id" id="school_select" class="form-control d-none">
+                <option value="" selected hidden>--------</option>
+                <?php
+                $schools = $pdo->query("SELECT school_id, name, beis_school_id FROM depedcn_core_alpha_db.schools ORDER BY name ASC")->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($schools as $school):
+                ?>
+                    <option value="<?= htmlspecialchars($school['school_id']) ?>" data-beis="<?= htmlspecialchars($school['beis_school_id']) ?>" <?= ($profile['school_name'] == $school['name']) ? 'selected' : '' ?>>
+                        <?= htmlspecialchars($school['name']) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
 
-    <!-- SCHOOL -->
-    <div class="col-md-6">
-        <label class="form-label fw-bold">School Name</label>
-
-        <!-- View mode -->
-        <input 
-            type="text" 
-            id="school_text"
-            class="form-control" 
-            value="<?= htmlspecialchars($profile['school_name'] ?? '--------') ?>" 
-            readonly
-        >
-
-        <!-- Edit mode -->
-        <select 
-            name="school_id" 
-            id="school_select" 
-            class="form-control d-none"
-        >
-            <option value="" selected hidden>--------</option>
-            <?php
-            $schools = $pdo->query("SELECT school_id, name, beis_school_id FROM depedcn_core_alpha_db.schools ORDER BY name ASC")->fetchAll(PDO::FETCH_ASSOC);
-            foreach ($schools as $school):
-            ?>
-                <option 
-                    value="<?= htmlspecialchars($school['school_id']) ?>" 
-                    data-beis="<?= htmlspecialchars($school['beis_school_id']) ?>"
-                    <?= ($profile['school_name'] == $school['name']) ? 'selected' : '' ?>
-                >
-                    <?= htmlspecialchars($school['name']) ?>
-                </option>
-            <?php endforeach; ?>
-        </select>
+        <!-- BEIS SCHOOL ID -->
+        <div class="col-md-6">
+            <label class="form-label fw-bold">BEIS School ID</label>
+            <input type="text" id="beis_text" class="form-control" value="<?= htmlspecialchars($profile['beis_school_id'] ?? '--------') ?>" readonly>
+            <select name="beis_school_id" id="beis_select" class="form-control d-none">
+                <option value="" selected hidden>--------</option>
+                <?php foreach ($schools as $school): ?>
+                    <option value="<?= htmlspecialchars($school['beis_school_id']) ?>" data-school="<?= htmlspecialchars($school['school_id']) ?>" <?= ($profile['beis_school_id'] == $school['beis_school_id']) ? 'selected' : '' ?>>
+                        <?= htmlspecialchars($school['beis_school_id']) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
     </div>
-
-    <!-- BEIS SCHOOL ID -->
-    <div class="col-md-6">
-        <label class="form-label fw-bold">BEIS School ID</label>
-
-        <!-- View mode -->
-        <input 
-            type="text" 
-            id="beis_text"
-            class="form-control" 
-            value="<?= htmlspecialchars($profile['beis_school_id'] ?? '--------') ?>" 
-            readonly
-        >
-
-        <!-- Edit mode -->
-        <select 
-            name="beis_school_id" 
-            id="beis_select" 
-            class="form-control d-none"
-        >
-            <option value="" selected hidden>--------</option>
-            <?php foreach ($schools as $school): ?>
-                <option 
-                    value="<?= htmlspecialchars($school['beis_school_id']) ?>"
-                    data-school="<?= htmlspecialchars($school['school_id']) ?>"
-                    <?= ($profile['beis_school_id'] == $school['beis_school_id']) ? 'selected' : '' ?>
-                >
-                    <?= htmlspecialchars($school['beis_school_id']) ?>
-                </option>
-            <?php endforeach; ?>
-        </select>
+<?php elseif ($isSchool): ?>
+    <div class="row mb-3">
+        <div class="col-md-12">
+            <div class="alert alert-info py-2 mb-0">
+                Profile associated with: <strong><?= htmlspecialchars($profile['school_name']) ?></strong> (BEIS ID: <?= htmlspecialchars($profile['beis_school_id']) ?>)
+            </div>
+            <input type="hidden" name="school_id" value="<?= $profile['school_id'] ?? '' ?>">
+        </div>
     </div>
-</div>
+<?php endif; ?>
 
+<?php if ($isAdmin): ?>
+    <div class="row mb-3">
+        <!-- OFFICE -->
+        <div class="col-md-6">
+            <label class="form-label fw-bold">Office Name</label>
+            <input type="text" id="office_text" class="form-control" value="<?= htmlspecialchars($profile['office_name'] ?? '--------') ?>" readonly>
+            <select name="office_id" id="office_select" class="form-control d-none">
+                <option value="" selected hidden>--------</option>
+                <?php
+                $offices = $pdo->query("SELECT office_id, name FROM depedcn_core_alpha_db.offices ORDER BY name ASC")->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($offices as $office):
+                ?>
+                    <option value="<?= htmlspecialchars($office['office_id']) ?>" <?= ($profile['office_name'] == $office['name']) ? 'selected' : '' ?>>
+                        <?= htmlspecialchars($office['name']) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
 
-<div class="row mb-3">
-    <!-- OFFICE -->
-    <div class="col-md-6">
-        <label class="form-label fw-bold">Office Name</label>
-
-        <!-- View mode -->
-        <input 
-            type="text" 
-            id="office_text"
-            class="form-control" 
-            value="<?= htmlspecialchars($profile['office_name'] ?? '--------') ?>" 
-            readonly
-        >
-
-        <!-- Edit mode -->
-        <select 
-            name="office_id" 
-            id="office_select" 
-            class="form-control d-none"
-        >
-            <option value="" selected hidden>--------</option>
-            <?php
-            $offices = $pdo->query("SELECT office_id, name FROM depedcn_core_alpha_db.offices ORDER BY name ASC")->fetchAll(PDO::FETCH_ASSOC);
-            foreach ($offices as $office):
-            ?>
-                <option 
-                    value="<?= htmlspecialchars($office['office_id']) ?>" 
-                    <?= ($profile['office_name'] == $office['name']) ? 'selected' : '' ?>
-                >
-                    <?= htmlspecialchars($office['name']) ?>
-                </option>
-            <?php endforeach; ?>
-        </select>
+        <!-- OFFICE CODE -->
+        <div class="col-md-6">
+            <label class="form-label fw-bold">Office Code</label>
+            <input type="text" id="office_code_text" class="form-control" value="<?= htmlspecialchars($profile['office_code'] ?? '--------') ?>" readonly>
+            <select id="office_code_select" class="form-control d-none">
+                <option value="" selected hidden>--------</option>
+                <?php
+                $officeCodes = $pdo->query("SELECT office_id, office_code FROM depedcn_core_alpha_db.offices ORDER BY office_code ASC")->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($officeCodes as $oc):
+                ?>
+                    <option value="<?= htmlspecialchars($oc['office_code']) ?>" data-office="<?= htmlspecialchars($oc['office_id']) ?>" <?= ($profile['office_code'] == $oc['office_code']) ? 'selected' : '' ?>>
+                        <?= htmlspecialchars($oc['office_code']) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
     </div>
-
-    <!-- OFFICE CODE -->
-    <div class="col-md-6">
-        <label class="form-label fw-bold">Office Code</label>
-
-        <!-- View mode -->
-        <input 
-            type="text" 
-            id="office_code_text" 
-            class="form-control" 
-            value="<?= htmlspecialchars($profile['office_code'] ?? '--------') ?>" 
-            readonly
-        >
-
-        <!-- Edit mode -->
-        <select id="office_code_select" class="form-control d-none">
-    <option value="" selected hidden>--------</option>
-    <?php
-    $officeCodes = $pdo->query("SELECT office_id, office_code FROM depedcn_core_alpha_db.offices ORDER BY office_code ASC")->fetchAll(PDO::FETCH_ASSOC);
-    foreach ($officeCodes as $oc):
-    ?>
-        <option 
-            value="<?= htmlspecialchars($oc['office_code']) ?>" 
-            data-office="<?= htmlspecialchars($oc['office_id']) ?>"
-            <?= ($profile['office_code'] == $oc['office_code']) ? 'selected' : '' ?>
-        >
-            <?= htmlspecialchars($oc['office_code']) ?>
-        </option>
-    <?php endforeach; ?>
-</select>
+<?php elseif ($isOffice): ?>
+    <div class="row mb-3">
+        <div class="col-md-12">
+            <div class="alert alert-info py-2 mb-0">
+                Profile associated with: <strong><?= htmlspecialchars($profile['office_name']) ?></strong> (Code: <?= htmlspecialchars($profile['office_code']) ?>)
+            </div>
+            <input type="hidden" name="office_id" value="<?= $profile['office_id'] ?? '' ?>">
+        </div>
     </div>
-</div>
-
-
+<?php endif; ?>
             <!-- LOCATION -->
             <div class="row mb-3">
                 <div class="col-md-6">
@@ -518,6 +382,32 @@ if (isset($_POST['save_edit'])) {
                 <label class="form-label fw-bold">Address</label>
                 <textarea name="address" class="form-control" rows="2" readonly><?= htmlspecialchars($profile['address']) ?></textarea>
             </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-bold">Password</label>
+                <div class="input-group">
+                    <input type="password" name="password" id="password" class="form-control" value="<?= htmlspecialchars($profile['password'] ?? '') ?>" disabled required>
+                    <button class="btn btn-outline-secondary" type="button" id="togglePassword">
+                        <i class="bi bi-eye-slash" id="toggleIcon"></i>
+                    </button>
+                 </div>
+            </div>
+
+            <script>
+            document.getElementById('togglePassword').addEventListener('click', function() {
+                const passwordInput = document.getElementById('password');
+                const icon = document.getElementById('toggleIcon');
+                if (passwordInput.type === 'password') {
+                    passwordInput.type = 'text';
+                    icon.classList.remove('bi-eye-slash');
+                    icon.classList.add('bi-eye');
+                } else {
+                    passwordInput.type = 'password';
+                    icon.classList.remove('bi-eye');
+                    icon.classList.add('bi-eye-slash');
+                }
+            });
+            </script>
 
             <!-- HEAD INFO -->
             <div class="row mb-3">
@@ -625,25 +515,7 @@ if (isset($_POST['save_edit'])) {
     </select>
 </div>
 
-<script>
-const editBtn = document.getElementById("editBtn");
-const saveBtn = document.getElementById("saveBtn");
-const inputs = document.querySelectorAll("input, textarea, select");
 
-editBtn.addEventListener("click", () => {
-    // Enable editing for all form elements
-    inputs.forEach(input => input.removeAttribute("readonly"));
-    document.querySelectorAll("select").forEach(sel => sel.removeAttribute("disabled"));
-    document.querySelectorAll("input[type=checkbox]").forEach(cb => cb.removeAttribute("disabled"));
-
-    // Swap input to dropdown for Type of Transaction
-    document.getElementById("transactions_text").classList.add("d-none");
-    document.getElementById("transactions_select").classList.remove("d-none");
-
-    editBtn.classList.add("d-none");
-    saveBtn.classList.remove("d-none");
-});
-</script>
 
             <!-- SUPPORT INFO -->
 <div class="row mb-3">
@@ -689,35 +561,49 @@ editBtn.addEventListener("click", () => {
         </div>
 
         <!-- SAVE BUTTON -->
-        <div class="card-footer">
+        <div class="card-footer d-flex justify-content-end gap-2">
+            <button type="button" id="cancelBtn" class="btn btn-secondary d-none">Cancel</button>
             <button type="submit" name="save_edit" id="saveBtn" class="btn btn-success d-none">Save Changes</button>
         </div>
         </form>
-    </div>
-</div>
 
+    
+        <!-- Profile Tracking Info -->
+        <div class="card-footer bg-light text-muted small">
+            <div class="row">
+                <div class="col-md-6">
+                    <i class="bi bi-clock-history me-1"></i>
+                    Created: 
+                    <?php if (!empty($profile['created_at'])): ?>
+                        <?= date('M d, Y h:i A', strtotime($profile['created_at'])) ?>
+                        <?= !empty($profile['added_by']) ? 'by ' . htmlspecialchars($profile['added_by']) : '' ?>
+                    <?php else: ?>
+                        N/A
+                    <?php endif; ?>
+                </div>
+                <div class="col-md-6 text-md-end">
+                    <i class="bi bi-pencil-square me-1"></i>
+                    Last Updated: 
+                    <?php if (!empty($profile['updated_at'])): ?>
+                        <?= date('M d, Y h:i A', strtotime($profile['updated_at'])) ?>
+                        <?= !empty($profile['updated_by']) ? 'by ' . htmlspecialchars($profile['updated_by']) : '' ?>
+                    <?php else: ?>
+                        N/A
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
 
+    </div> <!-- End Card -->
 </div> <!-- End Container Fluid -->
-</div> <!-- End Main Content -->
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<?php if ($isIframe) echo '</div>'; ?>
+
 <script>
-// Sidebar Toggle
-(function(){
-    const sidebar = document.getElementById('sidebar');
-    const topbar = document.getElementById('topbar');
-    const main = document.getElementById('mainContent');
-
-    document.getElementById('sidebarToggleSmall').addEventListener('click', function(){
-        sidebar.classList.toggle('collapsed');
-        topbar.classList.toggle('collapsed');
-        main.classList.toggle('collapsed');
-    });
-})();
-
 document.addEventListener("DOMContentLoaded", () => {
     const editBtn = document.getElementById("editBtn");
     const saveBtn = document.getElementById("saveBtn");
+    const cancelBtn = document.getElementById("cancelBtn");
     const inputs = document.querySelectorAll("input, textarea, select");
 
     // Dropdown and text elements
@@ -828,11 +714,17 @@ document.addEventListener("DOMContentLoaded", () => {
         // Enable checkboxes
         document.querySelectorAll("input[type='checkbox']").forEach(cb => cb.removeAttribute("disabled"));
 
-        // Show Save button
+        // Show Save and Cancel buttons
         editBtn.classList.add("d-none");
         saveBtn.classList.remove("d-none");
+        cancelBtn.classList.remove("d-none");
+    });
+
+    // === Cancel logic ===
+    cancelBtn.addEventListener("click", () => {
+        location.reload(); // Reload page to reset form state
     });
 });
 </script>
-</body>
-</html>
+
+<?php require 'includes/footer.php'; ?>

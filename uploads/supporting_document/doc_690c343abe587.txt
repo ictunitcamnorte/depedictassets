@@ -1,0 +1,39 @@
+School/Office
+Property Number
+Serial Number
+Item
+Unit of Measurement
+Brand/Manufacturer
+Model
+Specifications
+Classification
+Sub-Classification
+GL-SL Code
+UACS
+Acquisition Cost
+Received Date
+Estimated Useful Life
+Reference Item Number
+Supporting Documents
+Supporting Document No.
+Mode of Acquisition
+Source of Funds
+Source of Acquisition
+Donor
+Transaction Type
+Accountable officer
+Custodian/End User
+Date Assigned to/received by Custodian/End User
+Received by New Accountable Officer/Custodian/End User
+Date Received by New Accountable Officer
+Supporting Documents Part 2
+Supporting Documents Np. Part 2
+Equipment Location
+Equipment Condition
+Supplier/Distributor
+Under Warranty
+End of Warranty
+Category
+DCP Batch No.
+Remarks
+QR Code

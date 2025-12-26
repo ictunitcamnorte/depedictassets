@@ -1,233 +1,253 @@
 <?php
-session_start();
-require 'db.php';
-
-
-// Detect if user is logged in
-$logged_in = isset($_SESSION['user']);
-
-$userRole   = $_SESSION['user']['role'] ?? '';
-$userSchool = $_SESSION['user']['school_name'] ?? '';
-$userOffice = $_SESSION['user']['office_name'] ?? '';
-$userName   = $_SESSION['user']['username'] ?? '';
-
-$username = ''; // REMOVE GUEST completely
-
-if ($logged_in) {
-
-    // If admin -> always show Admin
-    if ($userRole === 'admin' || $userName === 'Admin') {
-        $username = "Admin";
-    }
-
-    // If regular user with school
-    elseif (!empty($userSchool)) {
-        $username = htmlspecialchars($userSchool);
-    }
-
-    // If regular user with office
-    elseif (!empty($userOffice)) {
-        $username = htmlspecialchars($userOffice);
-    }
-
-    // Fallback for logged-in regular users with missing fields
-    else {
-        $username = "User";
-    }
-}
-
-
-// --- FETCH LOGGED-IN USER PROFILE ID ---
-$profileID = null;
-
-if ($logged_in && $userRole !== 'admin') {
-    try {
+require 'includes/session.php';
+// --- COUNT WORKSTATION PROFILES BASED ON LOGIN ---
+try {
+    if ($userRole === 'admin') {
+        $stmtProfiles = $pdo->query("SELECT COUNT(id) AS total FROM `{$DB_ICT}`.workstation_profiles");
+        $totalProfiles = $stmtProfiles->fetch(PDO::FETCH_ASSOC)['total'] ?? 0;
+    } else {
+        $query = "SELECT COUNT(a.id) AS total FROM depedcn_ict_db.workstation_profiles a WHERE 1=0";
+        $params = [];
         if (!empty($userSchool)) {
-            $stmt = $pdo->prepare("SELECT a.id 
-                                   FROM depedcn_ict_db.workstation_profiles a
-                                   LEFT JOIN depedcn_core_alpha_db.schools s ON a.school_id = s.school_id
-                                   WHERE s.name = :school LIMIT 1");
-            $stmt->execute(['school' => $userSchool]);
-            $profileID = $stmt->fetchColumn();
+            $query = "SELECT COUNT(a.id) AS total FROM `{$DB_ICT}`.workstation_profiles a 
+                      LEFT JOIN `{$DB_CORE}`.schools s ON a.school_id = s.school_id 
+                      WHERE s.name = :school";
+            $params['school'] = $userSchool;
         } elseif (!empty($userOffice)) {
-            $stmt = $pdo->prepare("SELECT a.id 
-                                   FROM depedcn_ict_db.workstation_profiles a
-                                   LEFT JOIN depedcn_core_alpha_db.offices o ON a.office_id = o.office_id
-                                   WHERE o.name = :office LIMIT 1");
-            $stmt->execute(['office' => $userOffice]);
-            $profileID = $stmt->fetchColumn();
+            $query = "SELECT COUNT(a.id) AS total FROM `{$DB_ICT}`.workstation_profiles a 
+                      LEFT JOIN `{$DB_CORE}`.offices o ON a.office_id = o.office_id 
+                      WHERE o.name = :office";
+            $params['office'] = $userOffice;
         }
-    } catch (PDOException $e) {
-        error_log("Failed to fetch user profile ID: " . $e->getMessage());
-        $profileID = null;
+        $stmtProfiles = $pdo->prepare($query);
+        $stmtProfiles->execute($params);
+        $totalProfiles = $stmtProfiles->fetch(PDO::FETCH_ASSOC)['total'] ?? 0;
     }
+} catch (PDOException $e) {
+    $totalProfiles = 0;     
 }
 
-// Determine sidebar link for Workstation Profile
-if (!$logged_in) {
-    $profileLink = 'login.php';
-} elseif ($userRole === 'admin') {
-    $profileLink = 'profile_main.php';
-} elseif ($profileID) {
-    $profileLink = 'profile_view_user.php?id=' . $profileID;
-} else {
-    $profileLink = 'profile_main_user.php';
+// --- COUNT DEPED ASSETS ---
+try {
+    if ($userRole === 'admin') {
+        $stmtAssets = $pdo->query("SELECT COUNT(id) AS total FROM `{$DB_ICT}`.ict_assets");
+        $totalAssets = $stmtAssets->fetch(PDO::FETCH_ASSOC)['total'] ?? 0;
+    } else {
+        $queryAssets = "SELECT COUNT(a.id) AS total FROM depedcn_ict_db.ict_assets a WHERE 1=0";
+        $paramsAssets = [];
+
+        $s_id = $_SESSION['user']['school_id'] ?? null;
+        $o_id = $_SESSION['user']['office_id'] ?? null;
+
+        if ($s_id) {
+            $queryAssets = "SELECT COUNT(id) AS total FROM `{$DB_ICT}`.ict_assets WHERE school_id = :s_id";
+            $paramsAssets['s_id'] = $s_id;
+        } elseif ($o_id) {
+            $queryAssets = "SELECT COUNT(id) AS total FROM `{$DB_ICT}`.ict_assets WHERE office_id = :o_id";
+            $paramsAssets['o_id'] = $o_id;
+        }
+
+        $stmtAssets = $pdo->prepare($queryAssets);
+        $stmtAssets->execute($paramsAssets);
+        $totalAssets = $stmtAssets->fetch(PDO::FETCH_ASSOC)['total'] ?? 0;
+    }
+} catch (PDOException $e) {
+    $totalAssets = 0;
 }
+
+require 'includes/header.php';
 ?>
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DepEd ICT Dashboard</title>
 
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
-
-<style>
-body { font-family:'Segoe UI',sans-serif; margin:0; min-height:100vh; display:flex; background:#f4f6f9; }
-
-/* SIDEBAR */
-#sidebar { width:240px; background-color:#1f2a44; color:#fff; flex-shrink:0; display:flex; flex-direction:column; height:100vh; position:fixed; transition:width .25s ease; z-index:1050; }
-#sidebar .brand { display:flex; align-items:center; gap:8px; padding:14px 18px; border-bottom:1px solid rgba(255,255,255,.04); }
-#sidebar .brand img { width:36px; height:36px; }
-#sidebar .brand .title { font-weight:700; font-size:1rem; }
-#sidebar .nav-links { padding:8px 0; display:flex; flex-direction:column; gap:4px; }
-#sidebar .nav-links a { color:#dfe7f6; padding:10px 18px; display:flex; gap:10px; text-decoration:none; font-weight:600; transition:.12s; }
-#sidebar .nav-links a:hover { background:rgba(255,255,255,.05); border-radius:6px; color:white; }
-#sidebar.collapsed { width:64px; }
-#sidebar.collapsed .text, #sidebar.collapsed .brand .title { display:none; }
-
-/* TOPBAR */
-#topbar { position:fixed; left:0; right:0; height:56px; background:white; border-bottom:1px solid #e6e9ef; display:flex; justify-content:space-between; align-items:center; padding:0 18px; z-index:1040; margin-left:240px; transition:margin-left .25s ease; }
-#topbar.collapsed { margin-left:64px; }
-
-/* MAIN CONTENT */
-.main-content { margin-left:240px; padding:78px 28px 28px; width:calc(100% - 240px); transition:margin-left .25s ease, width .25s ease; }
-.main-content.collapsed { margin-left:64px; width:calc(100% - 64px); }
-
-/* DASHBOARD CARDS */
-.card-stat { color:#fff; padding:20px; border-radius:12px; text-align:center; font-weight:600; box-shadow:0 4px 12px rgba(0,0,0,0.08); }
-.card-blue { background:#007bff; }
-.card-green { background:#28a745; }
-.card-yellow { background:#ffc107; color:#000; }
-
-.table-custom { background:white; padding:18px; border-radius:12px; box-shadow:0 4px 12px rgba(0,0,0,0.05); }
-
-/* Top-right user indicator */
-.user-indicator .btn { background-color: #18345e; color: #fff; border: none; padding: 8px 15px; border-radius: 8px; font-weight: 600; }
-.user-indicator .dropdown-menu { right: 0; left: auto; }
-</style>
-</head>
-<body>
-
-<!-- SIDEBAR -->
-<div id="sidebar">
-    <?php
-$dashboard_link = ($_SESSION['user']['role'] ?? '') === 'admin' ? 'dashboard_admin.php' : 'dashboard.php';
+<?php
+// Determine column width based on role
+$colClass = ($userRole === 'admin') ? 'col-md-4' : 'col-md-6';
 ?>
-<a href="<?= $dashboard_link ?>" class="brand" style="text-decoration: none; color: inherit;">
-    <img src="depedlogo-removebg-preview.png" alt="logo">
-    <div class="title">DepEd ICT</div>
-</a>
 
-<nav class="nav-links">
-    <a href="<?= $profileLink ?>">
-        <i class="bi bi-pc-display"></i> <span class="text">Workstation Profile</span>
-    </a>
-    <a href="assets.php"><i class="bi bi-box-seam"></i> <span class="text">DepEd Assets</span></a>
-    <a href="internet_connections.php"><i class="bi bi-wifi"></i> <span class="text">Internet Connections</span></a>
-    <?php if (!$logged_in): ?>
-    <a href="login.php"><i class="bi bi-person-circle"></i> <span class="text">Log in</span></a>
-    <?php endif; ?>
-</nav>
-</div>
+        <h2 class="mb-4">Dashboard</h2>
 
-<!-- TOPBAR -->
-<header id="topbar" class="d-flex align-items-center justify-content-between">
-    <div class="d-flex align-items-center">
-        <button id="sidebarToggleSmall" class="btn btn-sm btn-light me-2" style="font-weight:700;">☰</button>
-        <span class="page-title" style="font-size:14px; font-weight:700;"> DASHBOARD </span>
-    </div>
-
-    <div class="user-indicator dropdown">
-        <button class="btn dropdown-toggle" type="button" data-bs-toggle="dropdown">
-            <?= $username ?>
-        </button>
-        <?php if ($logged_in): ?>
-        <ul class="dropdown-menu dropdown-menu-end">
-            <li><a class="dropdown-item" href="logout.php">Logout</a></li>
-        </ul>
-        <?php endif; ?>
-    </div>
-</header>
-
-<!-- MAIN CONTENT -->
-<div class="main-content" id="mainContent">
-    <div class="container-fluid">
-        <h2 class="mb-4">Dashboard Overview</h2>
 
         <!-- Cards -->
-        <div class="row g-3 mb-4">
-            <div class="col-md-4">
-                <div class="card-stat card-blue">
-                    Total Workstation Profile <h2>5</h2>
-                </div>
+        <div class="row g-4 mb-4">
+            <?php if ($userRole === 'admin'): ?>
+            <div class="<?= $colClass ?>">
+                <a href="profile_main.php" class="text-decoration-none">
+                    <div class="card-stat card-blue">
+                        <i class="bi bi-pc-display card-icon"></i>
+                        <div class="card-title">Workstation Profiles</div>
+                        <h2><?= $totalProfiles ?></h2>
+                    </div>
+                </a>
             </div>
-            <div class="col-md-4">
-                <div class="card-stat card-green">
-                    Total DepEd Assets <h2>1</h2>
-                </div>
+            <?php endif; ?>
+            <div class="<?= $colClass ?>">
+                <a href="assets_view.php" class="text-decoration-none">
+                    <div class="card-stat card-green">
+                        <i class="bi bi-box-seam card-icon"></i>
+                        <div class="card-title">Total Assets</div>
+                        <h2><?= $totalAssets ?></h2>
+                    </div>
+                </a>
             </div>
-            <div class="col-md-4">
-                <div class="card-stat card-yellow">
-                    Total Internet Connections <h2>3</h2>
-                </div>
+            <div class="<?= $colClass ?>">
+                <a href="internet_connections.php" class="text-decoration-none">
+                    <div class="card-stat card-yellow">
+                        <i class="bi bi-wifi card-icon"></i>
+                        <div class="card-title">Internet Connections</div>
+                        <h2>1</h2>
+                    </div>
+                </a>
             </div>
         </div>
 
-        <!-- Cleaner Ratings -->
-        <div class="table-custom mb-4">
-            <h4>Cleaner Ratings</h4>
-            <table class="table">
-                <thead>
-                    <tr><th>Cleaner</th><th>Rating</th><th>Status</th></tr>
-                </thead>
-                <tbody>
-                    <tr><td>Darrel Bustamante</td><td>4.55</td><td>Excellent</td></tr>
-                </tbody>
-            </table>
+        <!-- Recent Activities -->
+        <h4 class="mb-4">Recent Activities</h4>
+        <div class="row g-3 mb-3">
+            
+            <?php if ($userRole === 'admin'): ?>
+            <!-- Recent Workstation Profiles (Admin Only) -->
+            <div class="<?= $colClass ?>">
+                <div class="card shadow-sm border-0 h-100">
+                    <div class="card-header bg-white border-0 fw-bold">
+                        <i class="bi bi-pc-display me-2 text-primary"></i>Profiles
+                    </div>
+                    <?php
+                    $recentProfiles = [];
+                    try {
+                        $sqlProfiles = "SELECT 
+                                            a.id, 
+                                            a.head_id, 
+                                            s.name AS school_name, 
+                                            o.name AS office_name,
+                                            IFNULL(a.updated_at, a.created_at) as latest_date
+                                        FROM `{$DB_ICT}`.workstation_profiles a
+                                        LEFT JOIN `{$DB_CORE}`.schools s ON a.school_id = s.school_id
+                                        LEFT JOIN `{$DB_CORE}`.offices o ON a.office_id = o.office_id
+                                        ORDER BY latest_date DESC 
+                                        LIMIT 4";
+                        
+                        $stmtRP = $pdo->query($sqlProfiles);
+                        $recentProfiles = $stmtRP->fetchAll(PDO::FETCH_ASSOC);
+                    } catch (PDOException $e) {
+                        $recentProfiles = [];
+                    }
+                    ?>
+                    <div class="list-group list-group-flush flex-grow-1">
+                        <?php if(!empty($recentProfiles)): ?>
+                            <?php foreach($recentProfiles as $rp): ?>
+                                <div class="list-group-item border-0 d-flex align-items-center">
+                                    <a href="profile_view.php?id=<?= $rp['id'] ?>&origin=dashboard" class="btn btn-sm btn-primary rounded-pill me-3">View</a>
+                                    <div class="flex-grow-1 min-width-0">
+                                        <div class="d-flex w-100 justify-content-between">
+                                            <h6 class="mb-1 text-truncate" style="max-width: 150px;" title="<?= htmlspecialchars($rp['head_id'] ?? '') ?>">
+                                                <?= htmlspecialchars($rp['head_id'] ?? 'Unknown Head') ?>
+                                            </h6>
+                                            <small class="text-muted">
+                                                <?= !empty($rp['latest_date']) ? date('M d', strtotime($rp['latest_date'])) : 'Recent' ?>
+                                            </small>
+                                        </div>
+                                        <small class="text-muted d-block text-truncate">
+                                            <?= htmlspecialchars($rp['school_name'] ?? $rp['office_name'] ?? 'N/A') ?>
+                                        </small>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                             <div class="list-group-item border-0 text-muted">No recent profiles found.</div>
+                        <?php endif; ?>
+                    </div>
+                    <!-- Footer with More Button -->
+                    <div class="card-footer bg-white border-0 text-center">
+                         <a href="profile_main.php" class="btn btn-outline-primary btn-sm w-100">See More</a>
+                    </div>
+                </div>
+            </div>
+            <?php endif; ?>
+            <!-- Recent Assets -->
+            <div class="<?= $colClass ?>">
+                <div class="card shadow-sm border-0 h-100">
+                    <div class="card-header bg-white border-0 fw-bold">
+                        <i class="bi bi-box-seam me-2 text-success"></i>Assets
+                    </div>
+                    <?php
+                    $recentAssets = [];
+                    try {
+                        $queryRecent = "";
+                        $paramsRecent = [];
+                        
+                        // Reuse logic from counting assets for filtering
+                        $s_id = $_SESSION['user']['school_id'] ?? null;
+                        $o_id = $_SESSION['user']['office_id'] ?? null;
+
+                        if ($userRole === 'admin') {
+                            $queryRecent = "SELECT asset_name, serial_number, IFNULL(updated_at, created_at) as latest_date, id 
+                                          FROM `{$DB_ICT}`.ict_assets 
+                                          ORDER BY latest_date DESC LIMIT 4";
+                        } elseif ($s_id) {
+                            $queryRecent = "SELECT asset_name, serial_number, IFNULL(updated_at, created_at) as latest_date, id 
+                                          FROM `{$DB_ICT}`.ict_assets 
+                                          WHERE school_id = :s_id 
+                                          ORDER BY latest_date DESC LIMIT 4";
+                            $paramsRecent['s_id'] = $s_id;
+                        } elseif ($o_id) {
+                            $queryRecent = "SELECT asset_name, serial_number, IFNULL(updated_at, created_at) as latest_date, id 
+                                          FROM `{$DB_ICT}`.ict_assets 
+                                          WHERE office_id = :o_id 
+                                          ORDER BY latest_date DESC LIMIT 4";
+                            $paramsRecent['o_id'] = $o_id;
+                        }
+
+                        if ($queryRecent) {
+                            $stmtRA = $pdo->prepare($queryRecent);
+                            $stmtRA->execute($paramsRecent);
+                            $recentAssets = $stmtRA->fetchAll(PDO::FETCH_ASSOC);
+                        }
+                    } catch (PDOException $e) {
+                        // Silent fail or log
+                    }
+                    ?>
+                    <div class="list-group list-group-flush flex-grow-1">
+                        <?php if (empty($recentAssets)): ?>
+                            <div class="list-group-item border-0 text-muted">No recent assets found.</div>
+                        <?php else: ?>
+                            <?php foreach ($recentAssets as $ra): ?>
+                                <div class="list-group-item border-0 d-flex align-items-center">
+                                    <a href="assets_view.php?page=view&id=<?= $ra['id'] ?>" class="btn btn-sm btn-success rounded-pill me-3">View</a>
+                                    <div class="flex-grow-1 min-width-0">
+                                        <div class="d-flex w-100 justify-content-between">
+                                            <h6 class="mb-1 text-truncate" style="max-width: 150px;" title="<?= htmlspecialchars($ra['asset_name'] ?? '') ?>">
+                                                <?= htmlspecialchars($ra['asset_name'] ?? 'Unknown Item') ?>
+                                            </h6>
+                                            <small class="text-muted">
+                                                <?= !empty($ra['latest_date']) ? date('M d', strtotime($ra['latest_date'])) : 'Recent' ?>
+                                            </small>
+                                        </div>
+                                        <small class="text-muted">Serial Number: <?= htmlspecialchars($ra['serial_number'] ?? 'N/A') ?></small>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </div>
+                    <!-- Footer with More Button -->
+                    <div class="card-footer bg-white border-0 text-center">
+                         <a href="assets_view.php" class="btn btn-outline-success btn-sm w-100">See More</a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Internet Connections Placeholder -->
+             <div class="<?= $colClass ?>">
+                <div class="card shadow-sm border-0 h-100" style="opacity: 0.7;">
+                    <div class="card-header bg-white border-0 fw-bold">
+                        <i class="bi bi-wifi me-2 text-warning"></i>Internet Connections
+                    </div>
+                    <div class="card-body d-flex flex-column align-items-center justify-content-center py-5 text-muted">
+                        <i class="bi bi-cone-striped fs-1 mb-2"></i>
+                        <small>Coming Soon</small>
+                    </div>
+                </div>
+            </div>
+
         </div>
+        
 
-        <!-- Upcoming Schedules -->
-        <div class="table-custom">
-            <h4>Upcoming Schedules</h4>
-            <table class="table">
-                <thead>
-                    <tr><th>Cleaner</th><th>Date</th><th>Location</th></tr>
-                </thead>
-                <tbody>
-                    <tr><td>Darrel Bustamante</td><td>Dec 01, 2025</td><td>Ground Floor - main Building</td></tr>
-                    <tr><td>Darrel Bustamante</td><td>Dec 02, 2025</td><td>Ground Floor - main Building</td></tr>
-                </tbody>
-            </table>
-        </div>
-    </div>
-</div>
-
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-<script>
-(function(){
-    const sidebar = document.getElementById('sidebar');
-    const topbar = document.getElementById('topbar');
-    const main = document.getElementById('mainContent');
-
-    document.getElementById('sidebarToggleSmall').addEventListener('click', function(){
-        sidebar.classList.toggle('collapsed');
-        topbar.classList.toggle('collapsed');
-        main.classList.toggle('collapsed');
-    });
-})();
-</script>
-</body>
-</html>
+<?php require 'includes/footer.php'; ?>

@@ -8,8 +8,8 @@ switch ($filter) {
     /* HEAD NAME */
     case "head":
         $sql = "
-            SELECT DISTINCT head_id AS value
-            FROM depedcn_ict_db.workstation_profiles
+            SELECT DISTINCT REPLACE(REPLACE(TRIM(head_id), '\n', ''), '\r', '') AS value
+            FROM `{$DB_ICT}`.workstation_profiles
             WHERE head_id IS NOT NULL AND head_id <> ''
             ORDER BY value ASC
         ";
@@ -18,8 +18,8 @@ switch ($filter) {
     /* SCHOOL NAME */
     case "school":
         $sql = "
-            SELECT DISTINCT name AS value
-            FROM depedcn_core_alpha_db.schools
+            SELECT DISTINCT REPLACE(REPLACE(TRIM(name), '\n', ''), '\r', '') AS value
+            FROM `{$DB_CORE}`.schools
             WHERE name IS NOT NULL AND name <> ''
             ORDER BY value ASC
         ";
@@ -28,8 +28,8 @@ switch ($filter) {
     /* BEIS SCHOOL ID */
     case "beis":
         $sql = "
-            SELECT DISTINCT beis_school_id AS value
-            FROM depedcn_core_alpha_db.schools
+            SELECT DISTINCT REPLACE(REPLACE(TRIM(beis_school_id), '\n', ''), '\r', '') AS value
+            FROM `{$DB_CORE}`.schools
             WHERE beis_school_id IS NOT NULL AND beis_school_id <> ''
             ORDER BY value ASC
         ";
@@ -38,18 +38,17 @@ switch ($filter) {
     /* OFFICE NAME */
     case "office":
         $sql = "
-            SELECT DISTINCT name AS value
-            FROM depedcn_core_alpha_db.offices
+            SELECT DISTINCT REPLACE(REPLACE(TRIM(name), '\n', ''), '\r', '') AS value
+            FROM `{$DB_CORE}`.offices
             WHERE name IS NOT NULL AND name <> ''
             ORDER BY value ASC
         ";
         break;
 
     /* OFFICE CODE (THE ONE THAT SHOWED NO RESULTS) */
-    case "code":
         $sql = "
-            SELECT DISTINCT office_code AS value
-            FROM depedcn_core_alpha_db.offices
+            SELECT DISTINCT REPLACE(REPLACE(TRIM(office_code), '\n', ''), '\r', '') AS value
+            FROM `{$DB_CORE}`.offices
             WHERE office_code IS NOT NULL AND office_code <> ''
             ORDER BY value ASC
         ";
@@ -58,8 +57,8 @@ switch ($filter) {
     /* MUNICIPALITY */
     case "municipality":
         $sql = "
-            SELECT DISTINCT municipality AS value
-            FROM depedcn_ict_db.workstation_profiles
+            SELECT DISTINCT REPLACE(REPLACE(TRIM(municipality), '\n', ''), '\r', '') AS value
+            FROM `{$DB_ICT}`.workstation_profiles
             WHERE municipality IS NOT NULL AND municipality <> ''
             ORDER BY value ASC
         ";

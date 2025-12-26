@@ -34,7 +34,7 @@
                 alert.style.opacity = 0;
                 setTimeout(() => alert.remove(), 500); // remove after fade
             }
-        }, 2000);
+        }, 2500);
     </script>
 
 <?php 

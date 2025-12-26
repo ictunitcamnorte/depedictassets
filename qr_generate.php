@@ -1,7 +1,10 @@
 <?php
 session_start();
 require 'db.php';
-require 'phpqrcode/qrlib.php'; // PHP QR Code library
+require 'vendor/autoload.php';
+
+use Endroid\QrCode\QrCode;
+use Endroid\QrCode\Writer\SvgWriter;
 
 $id = isset($_GET['id']) ? $_GET['id'] : 0;
 if (!$id) {
@@ -16,12 +19,12 @@ $stmt = $pdo->prepare("
            a.head_id, a.contact_no1, a.contact_no2,
            a.enrollment, a.num_classrooms, a.num_teachers, a.uacs,
            a.support_network, a.support_bandwidth, a.transactions
-    FROM depedcn_ict_db.workstation_profiles a
-    LEFT JOIN depedcn_core_alpha_db.schools s ON a.school_id = s.school_id
-    LEFT JOIN depedcn_core_alpha_db.offices o ON a.office_id = o.office_id
-    WHERE a.id = ?
+    FROM `{$DB_ICT}`.workstation_profiles a
+    LEFT JOIN `{$DB_CORE}`.schools s ON a.school_id = s.school_id
+    LEFT JOIN `{$DB_CORE}`.offices o ON a.office_id = o.office_id
+    WHERE a.id = :id
 ");
-$stmt->execute([$id]);
+$stmt->execute([':id' => $id]);
 $data = $stmt->fetch(PDO::FETCH_ASSOC);
 
 if (!$data) {
@@ -61,14 +64,19 @@ $tempDir = "temp_qr/";
 if (!file_exists($tempDir)) {
     mkdir($tempDir, 0777, true);
 }
-$qrFile = $tempDir . "qr_" . $id . ".png";
+$qrFile = $tempDir . "qr_" . $id . ".svg";
 
-// Generate QR code (standard, no color parameters)
-QRcode::png($qrText, $qrFile, QR_ECLEVEL_L, 6, 2);
+// Generate QR code (SVG)
+$qrCode = new QrCode($qrText);
+$writer = new SvgWriter();
+$result = $writer->write($qrCode);
+$result->saveToFile($qrFile);
 
-// Determine redirect for back button using HTTP_REFERER
+// Determine redirect for back button using HTTP_REFERER or iframe param
 $backUrl = "profile_main.php"; // default
-if (!empty($_SERVER['HTTP_REFERER'])) {
+if (isset($_GET['iframe']) && $_GET['iframe'] == '1') {
+    $backUrl = "profile_content.php";
+} elseif (!empty($_SERVER['HTTP_REFERER'])) {
     $referrer = basename($_SERVER['HTTP_REFERER']); // get the filename only
     if ($referrer === "profile_main.php") {
         $backUrl = "profile_main.php";

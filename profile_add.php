@@ -1,36 +1,26 @@
 <?php
-session_start();
-require 'db.php';
+require 'includes/session.php';
+
+$isIframe = isset($_GET['iframe']) && $_GET['iframe'] == '1';
+if ($isIframe) {
+    require 'includes/header_clean.php';
+} else {
+    require 'includes/header.php';
+}
 ?>
 
-
-<!doctype html>
-<html lang="en">
-  <head>
-    <!-- Required meta tags -->
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-
-    <!-- Bootstrap CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
-
-    <title>Add Profile</title>
-</head>
-<body>
-  
-    <div class="container mt-5">
-
-        <?php include('message.php'); ?>
-
+    <?php include('message.php'); ?>
+    
+    <?php if ($isIframe) echo '<div class="container">'; ?>
         <div class="row">
             <div class="col-md-12">
-                <div class="card">
+                <div class="card shadow">
                     <div class="card-header">
                         <h2>Add Profile 
-                            <a href="profile_main.php" class="btn btn-primary float-end">Back</a>
+                            <a href="<?= $isIframe ? 'profile_content.php' : 'profile_main.php' ?>" class="btn btn-primary float-end">Back</a>
                         </h2>
                     </div>
-                    <div class="card-body">
+                    <div class="card-body" style="max-height: calc(100vh - 110px); overflow-y: auto;">
                         <form action="code.php" method="POST">
 
 <!-- School/Office -------------------------------------------------------------------------------------------------------------->
@@ -54,7 +44,7 @@ require 'db.php';
                                     <option value="" disabled selected hidden>Select a School</option>
                                     <?php
                                     try {
-                                        $stmt = $pdo->query("SELECT school_id, name, beis_school_id FROM $DB_CORE.schools ORDER BY name ASC");
+                                        $stmt = $pdo->query("SELECT school_id, name, beis_school_id FROM `{$DB_CORE}`.schools ORDER BY name ASC");
                                         foreach ($stmt as $row) {
                                             echo "<option value='" . htmlspecialchars($row['school_id']) . "' data-beis='" . htmlspecialchars($row['beis_school_id']) . "'>"
                                                 . htmlspecialchars($row['name']) . "</option>";
@@ -134,7 +124,9 @@ document.addEventListener("DOMContentLoaded", function() {
 
             // Required rules
             document.getElementById("school").setAttribute("required", "required");
+            document.getElementById("beis_school_id").setAttribute("required", "required");
             document.getElementById("office").removeAttribute("required");
+            document.getElementById("office_code").removeAttribute("required");
 
         } else if (schoolOfficeSelect.value === "Office") {
 
@@ -148,7 +140,9 @@ document.addEventListener("DOMContentLoaded", function() {
 
             // Required rules
             document.getElementById("office").setAttribute("required", "required");
+            document.getElementById("office_code").setAttribute("required", "required");
             document.getElementById("school").removeAttribute("required");
+            document.getElementById("beis_school_id").removeAttribute("required");
         }
     }
 
@@ -229,6 +223,21 @@ document.addEventListener("DOMContentLoaded", function() {
 });
                             </script>
 
+<!-- Password -------------------------------------------------------------------------------------------------------------->
+                            <div class="mb-3">
+                                <label for="password" 
+                                    class="form-label fw-bold" 
+                                    style="font-size: 1.2rem; color: #000;">
+                                    Password
+                                </label>
+                                <input 
+                                    type="password" 
+                                    name="password" 
+                                    class="form-control" 
+                                    placeholder="Enter Password"
+                                    required>
+                            </div>
+
 <!-- GPS Latitute -------------------------------------------------------------------------------------------------------------->
                             <div class="mb-3">
                                 <label for="school_or_office" 
@@ -245,7 +254,8 @@ document.addEventListener("DOMContentLoaded", function() {
                                     step="any"
                                     min="-90" 
                                     max="90" 
-                                    oninput="validateLatitude(this)">
+                                    oninput="validateLatitude(this)"
+                                    required>
                             </div>
 
                             <script>
@@ -265,7 +275,8 @@ document.addEventListener("DOMContentLoaded", function() {
                                     step="any" 
                                     min="-180" 
                                     max="180" 
-                                    oninput="validateLongitude(this)">
+                                    oninput="validateLongitude(this)"
+                                    required>
                             </div>
 
                             <script>
@@ -323,12 +334,12 @@ document.addEventListener("DOMContentLoaded", function() {
 
 <!-- Barangay -------------------------------------------------------------------------------------------------------------->
                             <div class="mb-3">
-                                <input type="text" name="barangay" class="form-control" placeholder="Enter Barangay">
+                                <input type="text" name="barangay" class="form-control" placeholder="Enter Barangay" required>
                             </div>
 
 <!-- Address -------------------------------------------------------------------------------------------------------------->
                             <div class="mb-3">
-                                <input type="text" name="address" class="form-control" placeholder="Enter Address">
+                                <input type="text" name="address" class="form-control" placeholder="Enter Address" required>
                             </div>
 
 <!-- Head Name -------------------------------------------------------------------------------------------------------------->
@@ -338,7 +349,7 @@ document.addEventListener("DOMContentLoaded", function() {
                                     style="font-size: 1.2rem; color: #000;">
                                     Head Information
                                 </label>
-                                <input type="text" name="head_id" class="form-control" placeholder="Enter Head Name">
+                                <input type="text" name="head_id" class="form-control" placeholder="Enter Head Name" required>
                             </div>
 
 <!-- UACS -------------------------------------------------------------------------------------------------------------->
@@ -446,7 +457,8 @@ document.addEventListener("DOMContentLoaded", function() {
                                     class="form-control" 
                                     placeholder="Enter Enrollment"
                                     min="0" 
-                                    oninput="this.value = this.value.replace(/[^0-9]/g, '')">
+                                    oninput="this.value = this.value.replace(/[^0-9]/g, '')"
+                                    required>
                             </div>
 
 <!-- Classroom Number -------------------------------------------------------------------------------------------------------------->
@@ -457,7 +469,8 @@ document.addEventListener("DOMContentLoaded", function() {
                                     class="form-control" 
                                     placeholder="Enter Classroom Number"
                                     min="0" 
-                                    oninput="this.value = this.value.replace(/[^0-9]/g, '')">
+                                    oninput="this.value = this.value.replace(/[^0-9]/g, '')"
+                                    required>
                             </div>
 
 <!-- Teacher Number -------------------------------------------------------------------------------------------------------------->
@@ -468,7 +481,8 @@ document.addEventListener("DOMContentLoaded", function() {
                                     class="form-control" 
                                     placeholder="Enter Teacher Number"
                                     min="0" 
-                                    oninput="this.value = this.value.replace(/[^0-9]/g, '')">
+                                    oninput="this.value = this.value.replace(/[^0-9]/g, '')"
+                                    required>
                             </div> 
                             
 <!-- Type of Transaction -------------------------------------------------------------------------------------------------------------->
@@ -565,8 +579,12 @@ document.addEventListener("DOMContentLoaded", function() {
                 </div>
             </div>
         </div>
-    </div>
+    <?php if ($isIframe) echo '</div>'; ?>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-</html>
+<?php 
+if (isset($isIframe) && $isIframe) {
+    require 'includes/footer_clean.php';
+} else {
+    require 'includes/footer.php';
+}
+?>
